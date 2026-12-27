@@ -22,15 +22,18 @@ jobs:
       - name: Remove previous release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete dos-games-pack --yes --cleanup-tag || echo "no previous release"
+        run: |
+          gh release delete dos-games-pack -R "${{ github.repository }}" --yes --cleanup-tag && echo "deleted" || echo "no previous release or delete failed"
 
       - name: Download games
         run: python3 .github/scripts/pack_games.py --list pack-list.txt --out out
 
       - name: List output
-        run: ls -lh out
+        if: always()
+        run: ls -lh out || true
 
       - name: Publish release
+        if: hashFiles('out/*.zip') != ''
         uses: softprops/action-gh-release@v1
         with:
           tag_name: dos-games-pack

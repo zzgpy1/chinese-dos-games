@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""按清单从上游下载 DOS 游戏 zip，供模拟器直接加载。"""
+"""按清单从上游下载 DOS 游戏 zip，供模拟器直接加载。
+
+下载走 curl（兼容性比 urllib 好，源站对 python-urllib 的 UA 不友好）。
+"""
 import argparse
 import os
+import subprocess
 import sys
 import time
 import urllib.parse
-import urllib.request
 
 BASE = "https://dos-bin.zczc.cz/"
 
@@ -25,22 +28,22 @@ def fetch(name, outdir, retries=3):
     dst = os.path.join(outdir, name + ".zip")
     url = BASE + urllib.parse.quote(name) + ".zip"
     for attempt in range(1, retries + 1):
-        try:
-            with urllib.request.urlopen(url, timeout=600) as resp, open(dst, "wb") as fh:
-                while True:
-                    chunk = resp.read(1 << 16)
-                    if not chunk:
-                        break
-                    fh.write(chunk)
-            size = os.path.getsize(dst)
-            if size < 1024:
-                raise IOError("too small: %d bytes" % size)
+        proc = subprocess.run(
+            [
+                "curl", "-sSL", "--max-time", "600",
+                "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "-o", dst, "-w", "%{http_code}", url,
+            ],
+            capture_output=True, text=True,
+        )
+        code = (proc.stdout or "").strip()
+        size = os.path.getsize(dst) if os.path.exists(dst) else 0
+        if code == "200" and size > 1024:
             return size
-        except Exception as exc:  # noqa: BLE001
-            print("[warn] %s attempt %d: %s" % (name, attempt, exc), flush=True)
-            if os.path.exists(dst):
-                os.remove(dst)
-            time.sleep(3 * attempt)
+        print("[warn] %s attempt %d: http=%s size=%d stderr=%s" % (name, attempt, code, size, (proc.stderr or "").strip()[:200]), flush=True)
+        if os.path.exists(dst):
+            os.remove(dst)
+        time.sleep(3 * attempt)
     return 0
 
 
@@ -55,7 +58,7 @@ def main():
     print("queue: %d games" % len(names), flush=True)
 
     ok, fail = 0, 0
-    rows = []
+    rows, bad = [], []
     for name in names:
         size = fetch(name, args.out)
         if size:
@@ -64,6 +67,7 @@ def main():
             print("[ok] %s  %.1f MB" % (name, size / 1024 / 1024), flush=True)
         else:
             fail += 1
+            bad.append(name)
             print("[fail] %s" % name, flush=True)
 
     print("done: ok=%d fail=%d" % (ok, fail), flush=True)
@@ -74,8 +78,8 @@ def main():
             fh.write("## 已打包游戏\n\n| 游戏 | 体积 |\n| --- | --- |\n")
             for name, size in rows:
                 fh.write("| %s | %.1f MB |\n" % (name, size))
-            if fail:
-                fh.write("\n> 失败 %d 个，见构建日志\n" % fail)
+            if bad:
+                fh.write("\n**失败**：%s\n" % "、".join(bad))
 
     return 0 if ok else 1
 
