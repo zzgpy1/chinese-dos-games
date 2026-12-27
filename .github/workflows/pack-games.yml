@@ -19,14 +19,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show list bytes
-        run: |
-          echo "--- head ---"; head -20 pack-list.txt | cat -A | head -20
-
       - name: Remove previous release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete dos-games-pack -R "${{ github.repository }}" --yes --cleanup-tag || echo "no previous release"
+        run: |
+          gh api -X DELETE "repos/${{ github.repository }}/releases/tags/dos-games-pack" && echo "deleted" || echo "no previous release"
 
       - name: Download games
         run: python3 .github/scripts/pack_games.py --list pack-list.txt --out out
@@ -36,13 +33,14 @@ jobs:
         run: ls -lh out || true
 
       - name: Publish release
+        id: pub
         if: always()
         uses: softprops/action-gh-release@v1
         with:
           tag_name: dos-games-pack
           name: DOS 游戏包（模拟器可直接加载）
           body: |
-            从 games.19860519.xyz 清单里挑选的 DOS 游戏。每个游戏一个 zip，文件名是序号，对照表中的“文件名”一行就是它。
+            从 games.19860519.xyz 清单里挑选的 DOS 游戏。每个游戏一个 zip，文件名是序号，对照下的“文件名”一列就是它。
 
             **用法**
             - RetroArch / 8位牛 等基于 libretro 的前端：用 `DOSBox-Pure` 核心，直接加载 zip，会自动找里面的 exe 启动。
@@ -55,3 +53,12 @@ jobs:
             out/manifest.txt
             out/diagnostics.txt
           fail_on_unmatched_files: false
+
+      - name: Report diagnostics into release body
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "publish outcome: ${{ steps.pub.outcome }}" >> out/diagnostics.txt 2>/dev/null || true
+          gh release create dos-games-pack -R "${{ github.repository }}" --title "DOS 游戏包" --notes "pending" 2>/dev/null || true
+          gh release edit dos-games-pack -R "${{ github.repository }}" --notes-file out/diagnostics.txt 2>/dev/null || echo "edit body failed"
