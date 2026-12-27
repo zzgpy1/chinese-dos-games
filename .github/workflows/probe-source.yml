@@ -13,17 +13,13 @@ jobs:
         run: |
           ID=$(python3 -c 'import urllib.parse;print(urllib.parse.quote("仙剑奇侠传"))')
           URL="https://dos-bin.zczc.cz/${ID}.zip"
-          echo "URL=$URL"
           HEAD=$(curl -sS -I --max-time 45 "$URL" 2>&1 | tr -d '\r')
           echo "$HEAD"
           CODE=$(echo "$HEAD" | head -1 | awk '{print $2}')
           SIZE=$(echo "$HEAD" | awk -F': ' 'tolower($1)=="content-length"{print $2}')
-          if [ "$CODE" = "200" ]; then
-            echo "::notice::SOURCE_OK http=$CODE size=$SIZE"
-          else
+          echo "RESULT: http=$CODE size=$SIZE"
+          if [ "$CODE" != "200" ]; then
             echo "::error::SOURCE_FAIL http=$CODE"
+            exit 1
           fi
-      - name: Probe dos.lol mirror
-        run: |
-          CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 'https://dos.lol/' || echo 000)
-          echo "dos.lol http=$CODE"
+          echo "::notice::SOURCE_OK http=$CODE size=$SIZE"
