@@ -5,11 +5,21 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      game_max_mb:
+        description: '打包多大以下的游戏（MB）'
+        required: false
+        default: '20'
+      tag_suffix:
+        description: '镜像 tag 后缀（留空则只推 latest）'
+        required: false
+        default: ''
 
 jobs:
   docker:
     name: Build and Push Image
     runs-on: ubuntu-latest
+    timeout-minutes: 300
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,6 +36,20 @@ jobs:
         env:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Show build plan
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          echo "最大游戏体积: ${{ github.event.inputs.game_max_mb || '20' }} MB"
+          echo "tag 后缀: ${{ github.event.inputs.tag_suffix }}"
+
+      - name: Free disk space
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          sudo docker image prune -af 2>/dev/null || true
+          df -h /
 
       - name: Set up Docker Buildx
         if: steps.check.outputs.enabled == 'true'
@@ -44,9 +68,10 @@ jobs:
         with:
           context: .
           push: true
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
+          build-args: |
+            GAME_MAX_MB=${{ github.event.inputs.game_max_mb || '20' }}
           tags: |
             ${{ secrets.DOCKER_USERNAME }}/chinese-dos-games:latest
-            ${{ secrets.DOCKER_USERNAME }}/chinese-dos-games:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

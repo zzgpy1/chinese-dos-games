@@ -1,5 +1,8 @@
 FROM python:3.11-slim
 
+ARG GAME_MAX_MB=20
+ARG GAME_BATCHES=7
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -18,12 +21,21 @@ RUN curl -fsSL "$WEB_REPO" -o /tmp/web.tgz \
 
 RUN pip install "flask>=3,<4" gunicorn
 
-# 游戏清单与封面（本仓库内容）
+# 游戏清单与封面
 COPY games.json /app/static/games/games.json
 COPY img/ /app/static/games/img/
+COPY fetch_games.py /app/fetch_games.py
 
-# 游戏本体（bin/*.zip）不打包进镜像，运行时挂载到此目录
 RUN mkdir -p /app/static/games/bin
+
+# 分批下载游戏本体，每批单独一层，避免单个超大 layer
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 0 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 1 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 2 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 3 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 4 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 5 --batches ${GAME_BATCHES} --out /app/static/games/bin
+RUN python /app/fetch_games.py --games /app/static/games/games.json --max-mb ${GAME_MAX_MB} --batch 6 --batches ${GAME_BATCHES} --out /app/static/games/bin
 
 EXPOSE 5000
 
