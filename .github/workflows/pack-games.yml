@@ -4,13 +4,10 @@ on:
   push:
     branches: [master]
     paths:
+      - 'pack-list.txt'
+      - '.github/scripts/pack_games.py'
       - '.github/workflows/pack-games.yml'
   workflow_dispatch:
-    inputs:
-      games:
-        description: '游戏名，逗号分隔（必须与 games.json 里的 id 完全一致）'
-        required: false
-        default: '仙剑奇侠传,正宗台湾16张麻将,正宗台湾16张麻将2,麻将争霸,红楼梦麻将,十六张姬麻将,三国麻将,麻将大师'
 
 permissions:
   contents: write
@@ -22,49 +19,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Download games
+      - name: Remove previous release
         env:
-          GAMES: ${{ github.event.inputs.games || '仙剑奇侠传,正宗台湾16张麻将,正宗台湾16张麻将2,麻将争霸,红楼梦麻将,十六张姬麻将,三国麻将,麻将大师' }}
-        run: |
-          set -u
-          mkdir -p out
-          IFS=',' read -ra ARR <<< "$GAMES"
-          ok=0
-          fail=0
-          for raw in "${ARR[@]}"; do
-            name=$(echo "$raw" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            [ -z "$name" ] && continue
-            id=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$name")
-            code=$(curl -sSL --max-time 600 -o "out/${name}.zip" -w '%{http_code}' "https://dos-bin.zczc.cz/${id}.zip" || echo 000)
-            size=$(stat -c%s "out/${name}.zip" 2>/dev/null || echo 0)
-            echo "${name} -> http=${code} size=${size}"
-            if [ "$code" != "200" ] || [ "$size" -lt 1024 ]; then
-              rm -f "out/${name}.zip"
-              echo "::warning::下载失败：${name} (http=${code})"
-              fail=$((fail+1))
-            else
-              ok=$((ok+1))
-            fi
-          done
-          ls -lh out || true
-          echo "成功 ${ok} 个，失败 ${fail} 个"
-          if [ "$ok" -eq 0 ]; then
-            echo "::error::一个都没下成"
-            exit 1
-          fi
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete dos-games-pack --yes --cleanup-tag || echo "no previous release"
 
-      - name: Show manifest
-        run: |
-          echo "## 本次打包" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| 游戏 | 体积 |" >> $GITHUB_STEP_SUMMARY
-          echo "| --- | --- |" >> $GITHUB_STEP_SUMMARY
-          for f in out/*.zip; do
-            [ -e "$f" ] || continue
-            n=$(basename "$f" .zip)
-            s=$(du -h "$f" | cut -f1)
-            echo "| ${n} | ${s} |" >> $GITHUB_STEP_SUMMARY
-          done
+      - name: Download games
+        run: python3 .github/scripts/pack_games.py --list pack-list.txt --out out
+
+      - name: List output
+        run: ls -lh out
 
       - name: Publish release
         uses: softprops/action-gh-release@v1
@@ -72,13 +36,13 @@ jobs:
           tag_name: dos-games-pack
           name: DOS 游戏包（模拟器可直接加载）
           body: |
-            从 games.19860519.xyz 清单里手动挑选的 DOS 游戏，每个游戏一个 zip。
+            从 games.19860519.xyz 清单里挑选的 DOS 游戏，每个游戏一个 zip，文件名即游戏名。
 
             **用法**
             - RetroArch / 8位牛 等基于 libretro 的前端：用 `DOSBox-Pure` 核心，直接加载 zip，会自动找里面的 exe 启动。
             - EmulatorJS：选择 DOS 系统，上传 zip 即可。
-            - 不需要解压，也不要改文件名（zip 内文件名是中文，部分前端需 UTF-8）。
+            - 不需要解压，也不用改文件名。
 
-            **注意**：需要前端支持 DOS / DOSBox 核心；只有 NES/SNES/PS1 等主机核心的前端读不了这些 zip。
+            **前提**：前端需要支持 DOS / DOSBox 核心。只有 NES/SNES/PS1 等主杻核心的前端读不了这些 zip。
           files: out/*.zip
           fail_on_unmatched_files: false
