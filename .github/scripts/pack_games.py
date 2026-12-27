@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""按清单从上游下载 DOS 游戏 zip，供模拟器直接加载。
+"""按清单下载 DOS 游戏 zip。
 
-下载走 curl（兼容性比 urllib 好，源站对 python-urllib 的 UA 不友好）。
+输出文件用 ASCII 序号命名（01.zip、02.zip…），避免中文文件名在各环节被破坏；
+同时生成 manifest.txt（序号与游戏名对照）供模拟器里辨认。
 """
 import argparse
 import os
@@ -24,8 +25,8 @@ def read_list(path):
     return names
 
 
-def fetch(name, outdir, retries=3):
-    dst = os.path.join(outdir, name + ".zip")
+def fetch(name, outdir, fname, diag, retries=3):
+    dst = os.path.join(outdir, fname)
     url = BASE + urllib.parse.quote(name) + ".zip"
     for attempt in range(1, retries + 1):
         proc = subprocess.run(
@@ -38,9 +39,10 @@ def fetch(name, outdir, retries=3):
         )
         code = (proc.stdout or "").strip()
         size = os.path.getsize(dst) if os.path.exists(dst) else 0
+        diag.append("%s | %s | attempt=%d | http=%s | size=%d | err=%s" % (
+            fname, name, attempt, code, size, (proc.stderr or "").strip()[:160]))
         if code == "200" and size > 1024:
             return size
-        print("[warn] %s attempt %d: http=%s size=%d stderr=%s" % (name, attempt, code, size, (proc.stderr or "").strip()[:200]), flush=True)
         if os.path.exists(dst):
             os.remove(dst)
         time.sleep(3 * attempt)
@@ -55,32 +57,32 @@ def main():
 
     os.makedirs(args.out, exist_ok=True)
     names = read_list(args.list)
-    print("queue: %d games" % len(names), flush=True)
+    diag = ["queue=%d" % len(names), "list=%r" % names]
 
+    rows = []
     ok, fail = 0, 0
-    rows, bad = [], []
-    for name in names:
-        size = fetch(name, args.out)
+    for idx, name in enumerate(names, start=1):
+        fname = "%02d.zip" % idx
+        size = fetch(name, args.out, fname, diag)
         if size:
             ok += 1
-            rows.append((name, size / 1024 / 1024))
-            print("[ok] %s  %.1f MB" % (name, size / 1024 / 1024), flush=True)
+            rows.append((fname, name, size / 1024 / 1024))
         else:
             fail += 1
-            bad.append(name)
-            print("[fail] %s" % name, flush=True)
 
+    with open(os.path.join(args.out, "manifest.txt"), "w", encoding="utf-8") as fh:
+        fh.write("文件名\t游戏\t体积\n")
+        for fname, name, size in rows:
+            fh.write("%s\t%s\t%.1f MB\n" % (fname, name, size))
+        if fail:
+            fh.write("\n失败 %d 个，见 diagnostics.txt\n" % fail)
+
+    with open(os.path.join(args.out, "diagnostics.txt"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(diag))
+        fh.write("\nok=%d fail=%d\n" % (ok, fail))
+
+    print("\n".join(diag), flush=True)
     print("done: ok=%d fail=%d" % (ok, fail), flush=True)
-
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as fh:
-            fh.write("## 已打包游戏\n\n| 游戏 | 体积 |\n| --- | --- |\n")
-            for name, size in rows:
-                fh.write("| %s | %.1f MB |\n" % (name, size))
-            if bad:
-                fh.write("\n**失败**：%s\n" % "、".join(bad))
-
     return 0 if ok else 1
 
 
